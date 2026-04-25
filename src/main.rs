@@ -293,7 +293,8 @@ fn config_screen() {
     use std::io::{self, BufRead, Write};
 
     let mut cfg = config::load();
-    let has_tty = std::env::var("TERM").is_ok() || cfg!(windows);
+    // On Windows we're a GUI app with no console — always use dialogs
+    let has_tty = cfg!(not(windows)) && std::env::var("TERM").is_ok();
 
     if has_tty {
         // Terminal config screen
@@ -453,15 +454,25 @@ fn launch_mpv(mpv_path: &str, url: &str) -> Result<(), String> {
     #[cfg(not(windows))]
     let _ = fs::remove_file(ipc::socket_path());
 
-    Command::new(mpv_path)
-        .args([
-            url,
-            "--idle=yes",
-            "--force-window=yes",
-            "--really-quiet",
-            &format!("--input-ipc-server={}", ipc::socket_path()),
-        ])
-        .spawn()
+    let mut cmd = Command::new(mpv_path);
+    cmd.args([
+        url,
+        "--idle=yes",
+        "--force-window=yes",
+        "--really-quiet",
+        &format!("--input-ipc-server={}", ipc::socket_path()),
+    ]);
+
+    // On Windows, detach mpv from our process so it keeps running after we exit
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const DETACHED_PROCESS: u32 = 0x00000008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x00000200;
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+
+    cmd.spawn()
         .map_err(|e| format!("failed to launch mpv: {}", e))?;
 
     let deadline = Instant::now() + Duration::from_secs(5);
