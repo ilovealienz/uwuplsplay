@@ -1,7 +1,6 @@
 # uwuplsplay
 
-Opens `.uwuplsplay` stream links in mpv. Works alongside [stremio-cliuwu](https://github.com/ilovealienz/stremio-cliuwu) — shares the same mpv IPC socket so streams from the browser add to the same playlist.
-
+Opens `.uwuplsplay` stream links in mpv.
 ## How it works
 
 1. Install the Tampermonkey script in your browser
