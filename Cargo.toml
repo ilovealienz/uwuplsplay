@@ -1,0 +1,39 @@
+[package]
+name = "uwuplsplay"
+version = "0.1.0"
+edition = "2021"
+
+[[bin]]
+name = "uwuplsplay"
+path = "src/main.rs"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+[target.'cfg(windows)'.dependencies]
+winapi = { version = "0.3", features = [
+    "winuser",
+    "commdlg",
+    "winbase",
+    "handleapi",
+    "fileapi",
+    "winnt",
+    "minwindef",
+    "namedpipeapi",
+    "errhandlingapi",
+    "winerror",
+] }
+
+[build-dependencies]
+winres = "0.1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+
+[package.metadata.winres]
+OriginalFilename = "uwuplsplay.exe"
+FileDescription = "uwuplsplay - open stream links in mpv"
+ProductName = "uwuplsplay"
