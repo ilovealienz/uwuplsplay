@@ -31,6 +31,8 @@ cmd /c "assoc .uwuplsplay=uwuplsplay"
 cmd /c "ftype uwuplsplay=`"$exe`" `"%1`""
 ```
 
+yknow or just click open file, choose the .exe and then in chrome or whateber just right click always open this file type.
+
 3. Run `uwuplsplay.exe --config` to configure settings
 
 ## First run
