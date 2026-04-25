@@ -16,8 +16,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build Linux
         run: cargo build --release
-      - name: Rename binary
-        run: cp target/release/uwuplsplay dist/uwuplsplay-linux
+      - name: Copy binary
+        run: |
+          mkdir -p dist
+          cp target/release/uwuplsplay dist/uwuplsplay-linux
       - uses: actions/upload-artifact@v4
         with:
           name: linux
@@ -30,8 +32,10 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build Windows
         run: cargo build --release
-      - name: Rename binary
-        run: copy target\release\uwuplsplay.exe dist\uwuplsplay-windows.exe
+      - name: Copy binary
+        run: |
+          mkdir dist
+          copy target\release\uwuplsplay.exe dist\uwuplsplay-windows.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows
