@@ -16,14 +16,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build Linux
         run: cargo build --release
-      - name: Copy binary
+      - name: Copy binary and installer
         run: |
           mkdir -p dist
           cp target/release/uwuplsplay dist/uwuplsplay-linux
+          cp install.sh dist/install.sh
       - uses: actions/upload-artifact@v4
         with:
           name: linux
-          path: dist/uwuplsplay-linux
+          path: |
+            dist/uwuplsplay-linux
+            dist/install.sh
 
   build-windows:
     runs-on: windows-latest
@@ -32,14 +35,17 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - name: Build Windows
         run: cargo build --release
-      - name: Copy binary
+      - name: Copy binary and installer
         run: |
           mkdir dist
           copy target\release\uwuplsplay.exe dist\uwuplsplay-windows.exe
+          copy install.bat dist\install.bat
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: dist/uwuplsplay-windows.exe
+          path: |
+            dist/uwuplsplay-windows.exe
+            dist/install.bat
 
   release:
     needs: [build-linux, build-windows]
@@ -54,5 +60,7 @@ jobs:
           name: v${{ steps.version.outputs.VERSION }}
           files: |
             linux/uwuplsplay-linux
+            linux/install.sh
             windows/uwuplsplay-windows.exe
+            windows/install.bat
           generate_release_notes: true

@@ -1,3 +1,16 @@
+# build output
 target/
 dist/
 Cargo.lock
+
+# standalone binaries that may get dropped in the repo root while testing
+/uwuplsplay
+/uwuplsplay-linux
+/uwuplsplay-windows.exe
+*.exe
+
+# editor / OS cruft
+.vscode/
+.idea/
+*.swp
+.DS_Store

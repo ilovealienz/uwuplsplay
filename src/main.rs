@@ -19,7 +19,7 @@ fn main() {
         dialog::info(
             "uwuplsplay",
             &format!(
-                "uwuplsplay v{}\n\nDrop a .uwuplsplay file on this executable to open in mpv.\n\nRun with --config to configure settings.",
+                "uwuplsplay v{}\n\nDrop a .uwuplsplay file on this executable, or open a uwupls: link, to play it in mpv.\n\nRun with --config to configure settings.",
                 VERSION
             ),
         );
@@ -35,19 +35,11 @@ fn main() {
             config_screen();
             return;
         }
-        "--install" => {
-            #[cfg(not(windows))]
-            linux_install();
-            #[cfg(windows)]
-            dialog::info("uwuplsplay", "Installation is handled manually on Windows.
-See README for instructions.");
-            return;
-        }
-        "--uninstall" => {
-            #[cfg(not(windows))]
-            linux_uninstall();
-            #[cfg(windows)]
-            dialog::info("uwuplsplay", "Uninstallation is handled manually on Windows.");
+        "--install" | "--uninstall" => {
+            dialog::info(
+                "uwuplsplay",
+                "Installation is handled by install.sh (Linux) or install.bat (Windows), included alongside the binary in the release download. Run that script to install or uninstall the .uwuplsplay and uwupls: handlers.",
+            );
             return;
         }
         _ => {
@@ -58,7 +50,7 @@ See README for instructions.");
                     println!();
                     println!("  uwuplsplay — first run");
                     println!();
-                    println!("  run 'uwuplsplay --install' to register .uwuplsplay file association");
+                    println!("  run install.sh (from the release download) to register the .uwuplsplay and uwupls: handlers");
                     println!("  run 'uwuplsplay --config' to configure settings");
                     println!();
                 }
@@ -67,8 +59,17 @@ See README for instructions.");
         }
     }
 
-    let input = &args[1];
-    let is_file = input.to_lowercase().ends_with(".uwuplsplay");
+    let raw = &args[1];
+
+    // Some file managers invoke %u handlers with a file:// URI even for local
+    // files, so normalize that down to a plain path before checking extensions.
+    let normalized = if raw.to_lowercase().starts_with("file://") {
+        percent_decode(&raw[7..])
+    } else {
+        raw.clone()
+    };
+
+    let is_file = normalized.to_lowercase().ends_with(".uwuplsplay");
 
     let url = if is_file {
         // Retry reading — browser may trigger handler before file is fully written
@@ -78,7 +79,7 @@ See README for instructions.");
             if attempt > 0 {
                 thread::sleep(Duration::from_millis(200));
             }
-            if let Ok(s) = fs::read_to_string(input) {
+            if let Ok(s) = fs::read_to_string(&normalized) {
                 let t = s.trim().to_string();
                 if !t.is_empty() {
                     content = t;
@@ -92,8 +93,14 @@ See README for instructions.");
             return;
         }
         content
+    } else if raw.to_lowercase().starts_with("uwupls:") {
+        // uwupls:https://example.com/stream.m3u8
+        // (some browsers add a `//` after the scheme, e.g. uwupls://https%3A%2F%2F...)
+        let rest = &raw[7..];
+        let rest = rest.strip_prefix("//").unwrap_or(rest);
+        percent_decode(rest)
     } else {
-        input.clone()
+        normalized.clone()
     };
 
     if !url.starts_with("http") {
@@ -104,7 +111,7 @@ See README for instructions.");
     match play(&url) {
         Ok(()) => {
             if is_file && config::load().auto_delete {
-                let _ = fs::remove_file(input);
+                let _ = fs::remove_file(&normalized);
             }
         }
         Err(e) => {
@@ -113,180 +120,33 @@ See README for instructions.");
     }
 }
 
-#[cfg(not(windows))]
-fn linux_install() {
-    use std::fs;
-    use std::io::{self, Write};
-    use std::process::Command;
-
-    let exe = std::env::current_exe()
-        .map(|p| p.to_string_lossy().to_string())
-        .unwrap_or_else(|_| "uwuplsplay".to_string());
-
-    println!();
-    println!("  uwuplsplay — install");
-    println!();
-    println!("  this will:");
-    println!("  1. create ~/.local/share/applications/uwuplsplay.desktop");
-    println!("  2. register .uwuplsplay mime type");
-    println!("  3. set uwuplsplay as the default handler");
-    println!();
-    println!("  using binary: {}", exe);
-    println!();
-    print!("  continue? [y/N]: ");
-    io::stdout().flush().ok();
-
-    let mut input = String::new();
-    io::stdin().read_line(&mut input).ok();
-    if input.trim().to_lowercase() != "y" {
-        println!("  cancelled.");
-        return;
-    }
-
-    // Create applications dir
-    let apps_dir = dirs_home().join(".local/share/applications");
-    fs::create_dir_all(&apps_dir).ok();
-
-    // Write desktop file
-    let desktop = format!(
-        "[Desktop Entry]
-Name=uwuplsplay
-Exec={} %f
-MimeType=application/x-uwuplsplay;
-Type=Application
-NoDisplay=true
-",
-        exe
-    );
-    let desktop_path = apps_dir.join("uwuplsplay.desktop");
-    fs::write(&desktop_path, desktop).ok();
-    println!("  ✓ created {:?}", desktop_path);
-
-    // Create custom mime type definition so .uwuplsplay isn't treated as text/plain
-    let mime_dir = dirs_home().join(".local/share/mime/packages");
-    fs::create_dir_all(&mime_dir).ok();
-    let mime_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
-<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-  <mime-type type="application/x-uwuplsplay">
-    <comment>uwuplsplay stream link</comment>
-    <glob pattern="*.uwuplsplay"/>
-  </mime-type>
-</mime-info>"#;
-    let mime_path = mime_dir.join("uwuplsplay.xml");
-    fs::write(&mime_path, mime_xml).ok();
-    println!("  ✓ created mime type definition");
-
-    // Update mime database
-    Command::new("update-mime-database")
-        .arg(dirs_home().join(".local/share/mime").to_str().unwrap_or(""))
-        .status()
-        .ok();
-    println!("  ✓ updated mime database");
-
-    // Register default handler
-    Command::new("xdg-mime")
-        .args(["default", "uwuplsplay.desktop", "application/x-uwuplsplay"])
-        .status()
-        .ok();
-    println!("  ✓ registered mime type");
-
-    // Update desktop database
-    Command::new("update-desktop-database")
-        .arg(apps_dir.to_str().unwrap_or(""))
-        .status()
-        .ok();
-    println!("  ✓ updated desktop database");
-
-    println!();
-    println!("  done! .uwuplsplay files will now open with uwuplsplay.");
-    println!();
-}
-
-#[cfg(not(windows))]
-fn dirs_home() -> std::path::PathBuf {
-    std::path::PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".to_string()))
-}
-
-#[cfg(not(windows))]
-fn linux_uninstall() {
-    use std::fs;
-    use std::io::{self, Write};
-    use std::process::Command;
-
-    println!();
-    println!("  uwuplsplay — uninstall");
-    println!();
-    println!("  this will:");
-    println!("  1. remove ~/.local/share/applications/uwuplsplay.desktop");
-    println!("  2. remove .uwuplsplay mime type association");
-    println!("  3. remove config from ~/.config/uwuplsplay/");
-    println!();
-    print!("  continue? [y/N]: ");
-    io::stdout().flush().ok();
-
-    let mut input = String::new();
-    io::stdin().read_line(&mut input).ok();
-    if input.trim().to_lowercase() != "y" {
-        println!("  cancelled.");
-        return;
-    }
-
-    // Remove mime type definition
-    let mime_path = dirs_home().join(".local/share/mime/packages/uwuplsplay.xml");
-    if mime_path.exists() {
-        fs::remove_file(&mime_path).ok();
-        println!("  ✓ removed mime type definition");
-        Command::new("update-mime-database")
-            .arg(dirs_home().join(".local/share/mime").to_str().unwrap_or(""))
-            .status()
-            .ok();
-    }
-
-    // Remove desktop file
-    let desktop_path = dirs_home().join(".local/share/applications/uwuplsplay.desktop");
-    if desktop_path.exists() {
-        fs::remove_file(&desktop_path).ok();
-        println!("  ✓ removed {:?}", desktop_path);
-    } else {
-        println!("  – desktop file not found, skipping");
-    }
-
-    // Remove mime association from mimeapps.list
-    let mimeapps = dirs_home().join(".config/mimeapps.list");
-    if mimeapps.exists() {
-        if let Ok(content) = fs::read_to_string(&mimeapps) {
-            let filtered: String = content
-                .lines()
-                .filter(|l| !l.contains("uwuplsplay") && !l.contains("x-uwuplsplay"))
-                .map(|l| format!("{}
-", l))
-                .collect();
-            fs::write(&mimeapps, filtered).ok();
-            println!("  ✓ removed mime association from mimeapps.list");
+/// Decode percent-encoded sequences (e.g. from a uwupls: URI passed by a browser).
+/// Falls back to the original string if the decoded bytes aren't valid UTF-8.
+fn percent_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push(h * 16 + l);
+                i += 3;
+                continue;
+            }
         }
+        out.push(bytes[i]);
+        i += 1;
     }
+    String::from_utf8(out).unwrap_or_else(|_| s.to_string())
+}
 
-    // Update desktop database
-    let apps_dir = dirs_home().join(".local/share/applications");
-    Command::new("update-desktop-database")
-        .arg(apps_dir.to_str().unwrap_or(""))
-        .status()
-        .ok();
-    println!("  ✓ updated desktop database");
-
-    // Remove config directory
-    let cfg_dir = config::config_dir();
-    if cfg_dir.exists() {
-        fs::remove_dir_all(&cfg_dir).ok();
-        println!("  ✓ removed config {:?}", cfg_dir);
-    } else {
-        println!("  – config directory not found, skipping");
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
     }
-
-    println!();
-    println!("  done! uwuplsplay has been uninstalled.");
-    println!("  the binary itself was not removed — delete it manually if needed.");
-    println!();
 }
 
 fn config_screen() {
@@ -483,4 +343,29 @@ fn launch_mpv(mpv_path: &str, url: &str) -> Result<(), String> {
         thread::sleep(Duration::from_millis(100));
     }
     Err("mpv started but socket never appeared".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn decodes_percent_encoded_url() {
+        let encoded = "https%3A%2F%2Fexample.com%2Fstream.m3u8%3Ftoken%3Dabc%26x%3D1";
+        let decoded = percent_decode(encoded);
+        assert_eq!(decoded, "https://example.com/stream.m3u8?token=abc&x=1");
+    }
+
+    #[test]
+    fn passes_through_plain_url() {
+        let plain = "https://example.com/stream.m3u8";
+        assert_eq!(percent_decode(plain), plain);
+    }
+
+    #[test]
+    fn handles_trailing_percent_gracefully() {
+        assert_eq!(percent_decode("foo%"), "foo%");
+        assert_eq!(percent_decode("foo%4"), "foo%4");
+        assert_eq!(percent_decode("foo%zz"), "foo%zz");
+    }
 }
